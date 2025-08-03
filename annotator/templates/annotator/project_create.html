@@ -1,0 +1,21 @@
+{% extends "annotator/base.html" %}
+
+{% block title %}Yeni Proje{% endblock %}
+
+{% block content %}
+    <h1>Yeni Proje Oluştur</h1>
+    <form method="POST" enctype="multipart/form-data" class="card">
+        <div class="card-body">
+            {% csrf_token %}
+            <div style="margin-bottom: 1rem;">
+                <label for="id_project_name" style="font-weight: bold;">Proje Adı:</label>
+                <input type="text" name="project_name" id="id_project_name" required style="width: 100%; padding: 0.5rem; border: 1px solid #ccc; border-radius: 0.25rem;">
+            </div>
+            <div style="margin-bottom: 1rem;">
+                <label for="id_images" style="font-weight: bold;">Resimler (Birden çok seçebilirsiniz):</label>
+                <input type="file" name="images" id="id_images" multiple required style="width: 100%;">
+            </div>
+            <button type="submit" class="button">Proje Oluştur</button>
+        </div>
+    </form>
+{% endblock %}

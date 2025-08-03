@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  # Servisimize 'web' adını veriyoruz.
+  web:
+    # Dockerfile'ın bulunduğu yerden imajı build et.
+    build: .
+    # Dışarıdaki 8000 portunu, container'ın içindeki 8000 portuna bağla.
+    # Bu sayede tarayıcıdan http://localhost:8000 adresine gidebiliriz.
+    ports:
+      - "8000:8000"
+    # 'volumes' en önemli kısım.
+    volumes:
+      # 1. Mevcut proje klasörümüzü, container'daki /app klasörüne bağla.
+      #    Bu sayede kodumuzda yaptığımız değişiklikler anında container'a yansır.
+      - .:/app
+      # 2. Yüklenen resimlerin (media dosyalarının) kaybolmaması için kalıcı bir alan oluştur.
+      - media_volume:/app/media
+
+# Yukarıda referans verdiğimiz kalıcı alanı tanımla.
+volumes:
+  media_volume:

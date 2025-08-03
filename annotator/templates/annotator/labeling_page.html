@@ -1,0 +1,292 @@
+{% extends "annotator/base.html" %}
+
+{% block title %}Etiketleme: {{ image.filename }}{% endblock %}
+
+{% block head_extra %}
+    <style>
+        main { max-width: 95vw; }
+        .labeling-container { display: flex; gap: 20px; }
+        #canvas-container { position: relative; border: 2px solid #ccc; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+        #labeling-canvas { position: absolute; top: 0; left: 0; }
+        #controls { width: 300px; }
+    </style>
+{% endblock %}
+
+{% block content %}
+    <div class="labeling-container">
+        <div id="canvas-container" style="width: {{ image.image_file.width }}px; height: {{ image.image_file.height }}px;">
+            <canvas id="labeling-canvas"></canvas>
+        </div>
+
+        <div id="controls" class="card" style="align-self: flex-start;">
+            <div class="card-header">
+                <strong>Kontroller</strong>
+            </div>
+            <div class="card-body">
+                <div style="margin-bottom: 1rem;">
+                    <label for="label-class"><strong>Etiket Sınıfı:</strong></label>
+                    <select id="label-class" style="width: 100%; padding: 0.5rem;">
+                        {% for class in all_classes %}
+                            <option value="{{ class.id }}">{{ class.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div style="margin-bottom: 1rem; display: flex;">
+                    <input type="text" id="new-class-entry" placeholder="Yeni sınıf adı" style="flex-grow: 1;">
+                    <button id="add-class-btn" class="button" style="border-radius: 0 0.25rem 0.25rem 0;">+</button>
+                </div>
+                
+                <button id="save-btn" class="button button-success" style="width: 100%; margin-bottom: 1rem;">Değişiklikleri Kaydet</button>
+                
+                <hr style="margin: 1.5rem 0;">
+                
+                <strong>Navigasyon</strong>
+                <div style="display: flex; justify-content: space-between; margin-top: 0.5rem;">
+                    {% if prev_image_id %}
+                        <a href="{% url 'annotator:labeling_view' prev_image_id %}" class="button"><< Önceki</a>
+                    {% else %}
+                        <span class="button button-secondary" style="opacity: 0.5;"><< Önceki</span>
+                    {% endif %}
+
+                    {% if next_image_id %}
+                        <a href="{% url 'annotator:labeling_view' next_image_id %}" class="button">Sonraki >></a>
+                    {% else %}
+                        <span class="button button-secondary" style="opacity: 0.5;">Sonraki >></span>
+                    {% endif %}
+                </div>
+                 <a href="{% url 'annotator:project_detail' project.id %}" style="display: block; text-align: center; margin-top: 1rem;">Projeye Dön</a>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+    
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            // --- 1. DEĞİŞKENLER VE DOM ELEMENTLERİ ---
+            const classSelector = document.getElementById('label-class');
+            const saveBtn = document.getElementById('save-btn');
+            const addClassBtn = document.getElementById('add-class-btn');
+            const newClassEntry = document.getElementById('new-class-entry');
+            
+            // --- 2. DJANGO'DAN GELEN VERİLER ---
+            const existingBoxes = JSON.parse('{{ existing_boxes_json|safe }}');
+            const imageUrl = '{{ image.image_file.url }}';
+            const imageWidth = {{ image.image_file.width }};
+            const imageHeight = {{ image.image_file.height }};
+            const saveURL = "{% url 'annotator:save_boxes' image.id %}";
+            const addClassURL = "{% url 'annotator:add_class' project.id %}";
+
+            // --- 3. FABRIC.JS CANVAS KURULUMU ---
+            const canvas = new fabric.Canvas('labeling-canvas', { 
+                width: imageWidth, 
+                height: imageHeight,
+                selection: true 
+            });
+            canvas.setBackgroundImage(imageUrl, canvas.renderAll.bind(canvas));
+
+            // --- 4. RENK YÖNETİMİ ---
+            const colorPalette = ['#e6194B', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4', '#42d4f4', '#f032e6', '#bfef45', '#fabed4', '#469990', '#dcbeff', '#9A6324', '#800000', '#aaffc3', '#000075'];
+            const classColors = {};
+
+            function updateClassColors() {
+                document.querySelectorAll('#label-class option').forEach((opt, index) => {
+                    if (!classColors[opt.value]) {
+                        classColors[opt.value] = colorPalette[index % colorPalette.length];
+                    }
+                });
+            }
+            
+            // --- YARDIMCI FONKSİYON ---
+            function drawTextLabel(targetRect) {
+                if (targetRect.textLabel) {
+                    canvas.remove(targetRect.textLabel);
+                }
+            
+                const text = new fabric.Text(targetRect.label_class_name, {
+                    left: targetRect.left + 2,
+                    top: targetRect.top + 2,
+                    fontSize: 14,
+                    fill: 'white',
+                    backgroundColor: classColors[targetRect.label_class_id] || 'red',
+                    selectable: false, 
+                    evented: false,
+                    isLabel: true,
+                });
+                
+                targetRect.textLabel = text;
+                text.rect = targetRect;
+                canvas.add(text);
+                canvas.renderAll();
+            }
+
+            // --- 5. ÇİZİM MANTIĞI ---
+            let rect, isDown, origX, origY;
+            canvas.on('mouse:down', (o) => {
+                if (o.target) return;
+                if (classSelector.selectedOptions.length === 0) {
+                    alert("Lütfen önce bir etiket sınıfı seçin veya yeni bir sınıf ekleyin.");
+                    return;
+                }
+                isDown = true;
+                const pointer = canvas.getPointer(o.e);
+                origX = pointer.x;
+                origY = pointer.y;
+                const selectedClassId = classSelector.value;
+                const color = classColors[selectedClassId] || 'red';
+
+                rect = new fabric.Rect({
+                    left: origX, top: origY, width: 0, height: 0,
+                    stroke: color, strokeWidth: 2, fill: `${color}2A`,
+                    transparentCorners: false,
+                    isRect: true,
+                    label_class_id: selectedClassId,
+                    label_class_name: classSelector.options[classSelector.selectedIndex].text
+                });
+                canvas.add(rect);
+            });
+
+            canvas.on('mouse:move', (o) => {
+                if (!isDown) return;
+                const pointer = canvas.getPointer(o.e);
+                rect.set({ 
+                    width: Math.abs(origX - pointer.x), 
+                    height: Math.abs(origY - pointer.y),
+                    left: Math.min(pointer.x, origX),
+                    top: Math.min(pointer.y, origY)
+                });
+                canvas.renderAll();
+            });
+
+            canvas.on('mouse:up', () => {
+                if (!isDown) return;
+                isDown = false;
+                if (!rect || rect.width < 5 || rect.height < 5) {
+                    if(rect) canvas.remove(rect);
+                    return;
+                }
+                drawTextLabel(rect);
+            });
+            
+            canvas.on('object:moving', (e) => {
+                const obj = e.target;
+                if (obj.isRect && obj.textLabel) {
+                    obj.textLabel.set({
+                        left: obj.left + 2,
+                        top: obj.top + 2,
+                    }).setCoords();
+                }
+            });
+
+
+            // --- 6. SİLME MANTIĞI ---
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Delete' || e.key === 'Backspace') {
+                    const activeObject = canvas.getActiveObject();
+                    if (activeObject) {
+                        if (activeObject.isRect && activeObject.textLabel) {
+                            canvas.remove(activeObject.textLabel);
+                        }
+                        canvas.remove(activeObject);
+                        canvas.discardActiveObject();
+                        canvas.renderAll();
+                    }
+                }
+            });
+
+            // --- 7. AJAX VE DİĞER FONKSİYONLAR ---
+            function getCookie(name) {
+                let cookieValue = null;
+                if (document.cookie && document.cookie !== '') {
+                    const cookies = document.cookie.split(';');
+                    for (let i = 0; i < cookies.length; i++) {
+                        const cookie = cookies[i].trim();
+                        if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                            cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                            break;
+                        }
+                    }
+                }
+                return cookieValue;
+            }
+
+            async function saveAnnotations() {
+                const boxesToSave = canvas.getObjects().filter(obj => obj.isRect).map(obj => ({
+                    x: obj.left, y: obj.top,
+                    width: obj.width * obj.scaleX, height: obj.height * obj.scaleY,
+                    label_class_id: obj.label_class_id
+                }));
+                try {
+                    const response = await fetch(saveURL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                        body: JSON.stringify({ boxes: boxesToSave })
+                    });
+                    const result = await response.json();
+                    alert(result.status === 'success' ? 'Etiketler başarıyla kaydedildi!' : 'Kaydederken hata oluştu.');
+                } catch (error) {
+                    console.error('Save Error:', error);
+                    alert('Kaydederken sunucu hatası!');
+                }
+            }
+
+            async function addNewClass() {
+                const className = newClassEntry.value.trim();
+                if (!className) return;
+                try {
+                    const response = await fetch(addClassURL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                        body: JSON.stringify({ class_name: className })
+                    });
+                    const result = await response.json();
+                    if (response.ok) {
+                        const newOption = new Option(result.class_name, result.class_id, false, true);
+                        classSelector.add(newOption);
+                        updateClassColors();
+                        newClassEntry.value = '';
+                    } else {
+                        alert('Hata: ' + result.message);
+                    }
+                } catch (error) {
+                    console.error('Add Class Error:', error);
+                    alert('Sınıf eklenirken sunucu hatası!');
+                }
+            }
+
+            // --- 8. BAŞLANGIÇ FONKSİYONU ---
+            function initialize() {
+                updateClassColors();
+                existingBoxes.forEach(boxData => {
+                    const box = new fabric.Rect({
+                        left: boxData.x_min, top: boxData.y_min,
+                        width: boxData.width, height: boxData.height,
+                        stroke: classColors[boxData.label_class_id] || 'blue', 
+                        strokeWidth: 2, 
+                        fill: `${classColors[boxData.label_class_id] || 'blue'}2A`,
+                        transparentCorners: false,
+                        isRect: true,
+                        label_class_id: boxData.label_class_id,
+                        label_class_name: boxData.label_class_name,
+                    });
+                    canvas.add(box);
+                    drawTextLabel(box);
+                });
+                canvas.renderAll();
+            }
+            
+            // --- 9. OLAYLARI BAĞLAMA VE BAŞLATMA ---
+            saveBtn.addEventListener('click', saveAnnotations);
+            addClassBtn.addEventListener('click', addNewClass);
+            newClassEntry.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addNewClass();
+                }
+            });
+
+            initialize();
+        });
+    </script>
+{% endblock %}

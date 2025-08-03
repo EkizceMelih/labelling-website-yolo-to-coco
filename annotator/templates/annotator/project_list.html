@@ -1,0 +1,23 @@
+{% extends "annotator/base.html" %}
+
+{% block title %}Projeler{% endblock %}
+
+{% block content %}
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+        <h1>Projeler</h1>
+        <a href="{% url 'annotator:project_create' %}" class="button">Yeni Proje Oluştur</a>
+    </div>
+
+    {% for project in projects %}
+        <div class="card">
+            <div class="card-body">
+                <a href="{% url 'annotator:project_detail' project.id %}" style="text-decoration: none; color: inherit;">
+                    <h3>{{ project.name }}</h3>
+                    <p>{{ project.images.count }} resim içeriyor. Oluşturulma: {{ project.created_at|date:"d M Y" }}</p>
+                </a>
+            </div>
+        </div>
+    {% empty %}
+        <p>Henüz hiç proje oluşturulmadı.</p>
+    {% endfor %}
+{% endblock %}

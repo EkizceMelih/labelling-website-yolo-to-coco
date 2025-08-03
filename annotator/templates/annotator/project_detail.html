@@ -1,0 +1,21 @@
+{% extends "annotator/base.html" %}
+
+{% block title %}{{ project.name }}{% endblock %}
+
+{% block content %}
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+        <h1>{{ project.name }}</h1>
+        <div>
+            <a href="{% url 'annotator:export_project' project.id 'txt' %}" class="button button-secondary" style="margin-right: 0.5rem;">YOLO (.txt) İndir</a>
+            <a href="{% url 'annotator:export_project' project.id 'xml' %}" class="button button-secondary">Pascal VOC (.xml) İndir</a>
+        </div>
+    </div>
+    
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1rem;">
+    {% for image in project.images.all %}
+        <a href="{% url 'annotator:labeling_view' image.id %}" title="{{ image.filename }}">
+            <img src="{{ image.image_file.url }}" alt="{{ image.filename }}" style="width: 100%; height: 150px; object-fit: cover; border-radius: 0.25rem; border: 1px solid #ccc;">
+        </a>
+    {% endfor %}
+    </div>
+{% endblock %}
